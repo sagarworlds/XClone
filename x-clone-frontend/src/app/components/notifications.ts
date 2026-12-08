@@ -29,12 +29,17 @@ import { WidgetsComponent } from './widgets';
         } @else if (list.items().length === 0) {
           <div class="state-message">
             <h3>{{ list.failed() ? "Couldn't load notifications" : 'Nothing to see yet' }}</h3>
-            <p>{{ list.failed() ? 'Check your connection and reload the page.' : "When someone replies to or reposts your posts, or mentions you, you'll see it here." }}</p>
+            <p>{{ list.failed() ? 'Check your connection and reload the page.' : "When someone replies to or reposts your posts, mentions you or quotes you, you'll see it here." }}</p>
           </div>
         } @else {
           @for (n of list.items(); track n.id) {
             <a class="notification" [class.unread]="!n.isRead" [routerLink]="['/post', n.postId]">
-              <span class="material-symbols-outlined type-icon" [class.repost]="n.type === 'repost'" [class.mention]="n.type === 'mention'">
+              <span
+                class="material-symbols-outlined type-icon"
+                [class.repost]="n.type === 'repost'"
+                [class.mention]="n.type === 'mention'"
+                [class.quote]="n.type === 'quote'"
+              >
                 {{ iconOf(n.type) }}
               </span>
               <div class="notification-body">
@@ -90,6 +95,9 @@ import { WidgetsComponent } from './widgets';
     .type-icon.mention {
       color: var(--warning-color, #ffd400);
     }
+    .type-icon.quote {
+      color: var(--accent-color);
+    }
     .notification-body {
       min-width: 0;
       flex-grow: 1;
@@ -121,11 +129,17 @@ export class NotificationsComponent implements OnInit {
   readonly formatTime = formatTime;
 
   iconOf(type: AppNotification['type']): string {
-    return type === 'repost' ? 'repeat' : type === 'mention' ? 'alternate_email' : 'chat_bubble';
+    return type === 'repost' ? 'repeat' : type === 'mention' ? 'alternate_email' : type === 'quote' ? 'format_quote' : 'chat_bubble';
   }
 
   summaryOf(type: AppNotification['type']): string {
-    return type === 'repost' ? 'reposted your post' : type === 'mention' ? 'mentioned you in a post' : 'replied to your post';
+    return type === 'repost'
+      ? 'reposted your post'
+      : type === 'mention'
+        ? 'mentioned you in a post'
+        : type === 'quote'
+          ? 'quoted your post'
+          : 'replied to your post';
   }
 
   readonly list = new PagedList<AppNotification>(

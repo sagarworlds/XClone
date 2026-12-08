@@ -45,11 +45,22 @@ namespace XCloneAPI.Models
         [Column("edited_at")]
         public DateTime? EditedAt { get; set; }
 
+        // Set when this post is a quote of another one; null once that post is deleted (the quote itself stays)
+        [Column("quoted_post_id")]
+        public int? QuotedPostId { get; set; }
+
+        // True for a quote even after the quoted post is gone (tells "no longer available" apart from "not a quote")
+        [Column("is_quote")]
+        public bool IsQuote { get; set; }
+
         // Navigation Properties
         [ForeignKey("UserId")]
         public User User { get; set; }
 
         public Post? ParentPost { get; set; }
+
+        // The post this one quotes; null for a plain post, and also null once the quoted post is deleted
+        public Post? QuotedPost { get; set; }
 
         public ICollection<Post> Replies { get; set; } = new List<Post>();
         public ICollection<Like> Likes { get; set; } = new List<Like>();

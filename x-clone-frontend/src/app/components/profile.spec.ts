@@ -41,6 +41,16 @@ describe('ProfileComponent', () => {
     await settle();
   }
 
+  /** Opens a card's repost menu and clicks "Undo repost" in it. */
+  async function undoRepost(card: HTMLElement) {
+    card.querySelector<HTMLButtonElement>('.retweet-btn')!.click();
+    await settle();
+    const item = [...card.querySelectorAll<HTMLButtonElement>('.menu-item')].find(
+      (b) => b.querySelector('span:not(.material-symbols-outlined)')?.textContent?.trim() === 'Undo repost',
+    );
+    item!.click();
+  }
+
   beforeEach(async () => {
     localStorage.clear();
     signInAs(me);
@@ -109,7 +119,7 @@ describe('ProfileComponent', () => {
       expect(cards()).toHaveLength(20);
       expect(header()).toBe('20 posts');
 
-      cards()[19].querySelector<HTMLButtonElement>('.retweet-btn')!.click();
+      await undoRepost(cards()[19]);
       http().expectOne(`${API}/retweets/toggle/30`).flush({ retweeted: false });
       await settle();
       expect(cards()).toHaveLength(19);
@@ -169,7 +179,7 @@ describe('ProfileComponent', () => {
       const repost = makePost(30, { user: alice, userId: alice.id, retweetedBy: me, isRetweeted: true });
       await openWithPosts([repost], { ...me, postsCount: 0 });
 
-      cards()[0].querySelector<HTMLButtonElement>('.retweet-btn')!.click();
+      await undoRepost(cards()[0]);
       http().expectOne(`${API}/retweets/toggle/30`).flush({ retweeted: false });
       await settle();
 
@@ -201,13 +211,61 @@ describe('ProfileComponent', () => {
       // Undoing YOUR repost of a post shown on Alice's profile changes nothing there
       await openWithPosts([makePost(30, { user: alice, userId: alice.id, isRetweeted: true }), ...posts(7, 25)]);
 
-      cards()[0].querySelector<HTMLButtonElement>('.retweet-btn')!.click();
+      await undoRepost(cards()[0]);
       http().expectOne(`${API}/retweets/toggle/30`).flush({ retweeted: false });
       await settle();
 
       expect(cards()).toHaveLength(20);
       expect(header()).toBe('26 posts');
       http().expectNone(`${API}/users/profile/alice`);
+    });
+
+    it('adds a quote you make on your own profile to your posts and raises the count', async () => {
+      await openWithPosts(posts(1, 3, me), me);
+      expect(header()).toBe('20 posts');
+
+      cards()[0].querySelector<HTMLButtonElement>('.retweet-btn')!.click();
+      await settle();
+      [...cards()[0].querySelectorAll<HTMLButtonElement>('.menu-item')]
+        .find((b) => b.querySelector('span:not(.material-symbols-outlined)')?.textContent?.trim() === 'Quote')!
+        .click();
+      await settle();
+
+      const modalTextarea = el().querySelector<HTMLTextAreaElement>('.modal-body app-composer textarea')!;
+      modalTextarea.value = 'Quoting myself';
+      modalTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+      [...el().querySelectorAll<HTMLButtonElement>('.modal-body app-composer button')].find((b) => /post/i.test(b.textContent || ''))!.click();
+
+      http().expectOne(`${API}/posts/3/quotes`).flush(makePost(99, { user: me, userId: me.id, content: 'Quoting myself', isQuote: true }));
+      await settle();
+
+      expect(texts()[0]).toBe('Quoting myself');
+      expect(cards()).toHaveLength(4);
+      expect(header()).toBe('21 posts');
+    });
+
+    it("does not touch someone else's profile when you quote their post", async () => {
+      await openWithPosts(posts(1, 3), { ...alice, postsCount: 3 });
+
+      cards()[0].querySelector<HTMLButtonElement>('.retweet-btn')!.click();
+      await settle();
+      [...cards()[0].querySelectorAll<HTMLButtonElement>('.menu-item')]
+        .find((b) => b.querySelector('span:not(.material-symbols-outlined)')?.textContent?.trim() === 'Quote')!
+        .click();
+      await settle();
+
+      const modalTextarea = el().querySelector<HTMLTextAreaElement>('.modal-body app-composer textarea')!;
+      modalTextarea.value = 'My take';
+      modalTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+      [...el().querySelectorAll<HTMLButtonElement>('.modal-body app-composer button')].find((b) => /post/i.test(b.textContent || ''))!.click();
+
+      http().expectOne(`${API}/posts/3/quotes`).flush(makePost(99, { user: me, userId: me.id, content: 'My take', isQuote: true }));
+      await settle();
+
+      expect(cards()).toHaveLength(3);
+      expect(header()).toBe('3 posts');
     });
   });
 

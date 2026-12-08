@@ -10,7 +10,9 @@ namespace XCloneAPI.Models
         // Someone reposted one of your posts; PostId is the post that was reposted
         Repost,
         // Someone named you (@username) in a post; PostId is that post
-        Mention
+        Mention,
+        // Someone quoted one of your posts; PostId is the quote
+        Quote
     }
 
     [Table("notifications")]

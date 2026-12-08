@@ -122,6 +122,11 @@ export class ApiService {
     return this.http.post<Post>(`${this.baseUrl}/posts/${postId}/replies`, { content, mediaUrls });
   }
 
+  /** Quotes a post: an ordinary new post that also embeds the one given. */
+  quotePost(postId: number, content: string, mediaUrls: string[] = []): Observable<Post> {
+    return this.http.post<Post>(`${this.baseUrl}/posts/${postId}/quotes`, { content, mediaUrls });
+  }
+
   /** Uploads one image; the answer's url is what a post's mediaUrls take. */
   uploadMedia(file: File): Observable<MediaUpload> {
     const form = new FormData();

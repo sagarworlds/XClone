@@ -82,6 +82,13 @@ public sealed class TestUser
 
     public Task<PostResponse> GetPostAsync(int postId) => GetAsync<PostResponse>($"/api/posts/{postId}");
 
+    public async Task<PostResponse> QuoteAsync(int postId, string content, params string[] mediaUrls)
+    {
+        var response = await PostAsync($"/api/posts/{postId}/quotes", new { content, mediaUrls });
+        await response.ShouldBeAsync(HttpStatusCode.Created);
+        return await response.ReadAsync<PostResponse>();
+    }
+
     /// <summary>Uploads an image (asserting success) and returns the address to attach to a post.</summary>
     public async Task<string> UploadImageAsync(byte[]? bytes = null, string fileName = "picture.png", string contentType = "image/png")
     {

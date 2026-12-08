@@ -45,6 +45,8 @@ export function makePost(id: number, overrides: Partial<Post> = {}): Post {
     mentions: [],
     isRetweeted: false,
     retweetedBy: null,
+    isQuote: false,
+    quotedPost: null,
     ...overrides,
   };
 }

@@ -103,7 +103,7 @@ import { WidgetsComponent } from './widgets';
                 </div>
               } @else {
                 @for (post of postList.items(); track entryKey(post)) {
-                  <app-post-card [post]="post" (deleted)="onPostDeleted($event)" (changed)="onPostChanged($event)" />
+                  <app-post-card [post]="post" (deleted)="onPostDeleted($event)" (changed)="onPostChanged($event)" (quoted)="onPostQuoted($event)" />
                 }
                 <app-load-more [list]="postList" />
               }
@@ -117,7 +117,7 @@ import { WidgetsComponent } from './widgets';
                 </div>
               } @else {
                 @for (reply of replyList.items(); track reply.id) {
-                  <app-post-card [post]="reply" (deleted)="onPostDeleted($event)" />
+                  <app-post-card [post]="reply" (deleted)="onPostDeleted($event)" (quoted)="onPostQuoted($event)" />
                 }
                 <app-load-more [list]="replyList" />
               }
@@ -507,6 +507,12 @@ export class ProfileComponent implements OnInit {
       // Exactly one entry of yours went away. (Asking the server would race with the undo that is still on its way.)
       this.profile.update(p => (p ? { ...p, postsCount: Math.max(0, p.postsCount - 1) } : p));
     }
+  }
+
+  onPostQuoted(post: Post): void {
+    if (!this.isOwnProfile()) return;
+    this.postList.addFirst(post);
+    this.profile.update(p => (p ? { ...p, postsCount: p.postsCount + 1 } : p));
   }
 
   /** Deleting a post can take more than one entry of yours with it (a repost of your own post), so ask the server for the new total. */

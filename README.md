@@ -27,8 +27,8 @@ A modern, full-stack clone of X (formerly Twitter) featuring a secure ASP.NET Co
 - **Images**: Attach up to 4 images (PNG, JPEG, GIF or WebP, 5 MB each) to a post or a reply. They upload as soon as you pick them, with a preview you can remove, and show in a grid on the post; clicking one opens the full picture in a new tab.
 - **Replies & Threads**: Reply to any post (or to a reply). Each post has its own thread page with a reply box, and profiles have a Posts and a Replies tab.
 - **Search**: The box in the right-hand column also takes you to a search page (Posts and People tabs) when you press Enter. Post search matches the text of posts and replies (case-insensitively); starting the query with `#` searches by hashtag instead.
-- **Reposts**: Repost/undo with one click. Reposts show up in your followers' timelines and on your profile with a "reposted" banner.
-- **Notifications**: You are told when someone replies to or reposts one of your posts (never for your own actions). The sidebar shows an unread badge that refreshes every 30 seconds, and the Notifications page lists everything newest first, highlights what is new, and marks it all as read when you open it. Undoing a repost, or deleting the reply or the post, takes its notification back.
+- **Reposts & Quotes**: Clicking the repost icon offers **Repost / Undo repost** or **Quote**. Reposts show up in your followers' timelines and on your profile with a "reposted" banner; quotes create a top-level post (with optional images, hashtags and mentions) that embeds the original post as a clickable card (showing "This post is unavailable" if the original is later deleted).
+- **Notifications**: You are told when someone replies to, reposts, quotes or mentions you (never for your own actions). The sidebar shows an unread badge that refreshes every 30 seconds, and the Notifications page lists everything newest first, highlights what is new, and marks it all as read when you open it. Undoing a repost, or deleting the reply, quote or post, takes its notification back.
 - **User Profiles**: Custom banners, avatars, display names, follower/following counts, an exact post count (top-level posts and reposts, matching the Posts tab; replies are not counted), join dates, and an interactive edit-profile modal.
 - **Social Graph**: Follow and unfollow capabilities that seamlessly update timelines and recommendation widgets. The follower and following counts on a profile open the full lists (newest follow first, 20 at a time with "Load more"), each with its own follow button.
 - **User Search & Recommendations**: Dynamic real-time user search and a "Who to follow" suggestion widget.
@@ -52,7 +52,7 @@ XClone/
 └── x-clone-frontend/         # Angular 21 Single Page Application (Frontend)
     ├── src/
     │   ├── app/
-    │   │   ├── components/   # Standalone UI (Login, Register, Feed, Profile, PostDetail + shared PostCard, Composer, Sidebar, Widgets, LoadMore, Notifications)
+    │   │   ├── components/   # Standalone UI (Login, Register, Feed, Profile, PostDetail + shared PostCard, QuotedPost, Composer, Sidebar, Widgets, LoadMore, Notifications)
     │   │   ├── models/       # TypeScript Interfaces
     │   │   ├── services/     # ApiService (signals state), PagedList (cursor paging), NotificationsService (unread badge polling)
     │   │   └── app.routes.ts # SPA routing with functional auth guards
@@ -148,6 +148,14 @@ dotnet user-secrets set "Jwt:Key" "<a random string of 64+ characters>"
 
 ---
 
+### Quote posts (API)
+
+`POST /api/posts/{id}/quotes` with `{ "content": "...", "mediaUrls": [...] }` creates a top-level post that embeds post `{id}` one level deep (quoting a quote embeds only the post you quoted).
+
+- Every post response carries `isQuote` (`boolean`) and `quotedPost` (`{ id, user, content, mediaUrls, createdAt }` or `null`).
+- Deleting the quoted post sets `posts.quoted_post_id` to `NULL` (`ON DELETE SET NULL`), leaving the quote itself intact with `isQuote: true` and `quotedPost: null`.
+- The author of the quoted post gets a `quote` notification (`postId` points to the quote), unless quoting their own post; mentioning them in the same quote does not send a duplicate `mention` notification.
+
 ### Mentions (API)
 
 A post's response has `mentions`: the usernames its text names with `@` that are real accounts, as they are spelled on their profiles (the app links only these). Nothing extra is sent when creating a post.
@@ -228,7 +236,7 @@ dotnet test XCloneAPI.Tests
 
 - **Isolated:** every run creates its own database named `xclone_it_<random>` from the real EF migrations and drops it afterwards. Your development database is never touched.
 - **Which server:** the tests use the PostgreSQL server from your `XCloneAPI` user-secrets connection string (see *Configure Secrets*). To use another server, for example in CI, set `XCLONE_TEST_CONNECTION`, e.g. `Host=localhost;Port=5432;Username=postgres;Password=<password>`.
-- **What is covered:** auth and tokens, password hashing and legacy-hash upgrade, posts, replies, reposts, likes, follows (including the followers and following lists), image uploads (what is accepted and refused, stored names, serving, attaching, clean-up), hashtags (the rule, the tag pages, trends, and the migration's backfill of old posts), mentions (the rule, who is named and who is told, replies, accounts that differ by case, usernames, and the backfill), editing posts (who may, what is accepted, what changes and what stays, hashtags and mentions following the new text, timeline order and paging, and the migration), post and user search (matching, the `#tag` path, wildcard and backslash characters as plain text, paging with changes in between, and what is refused), notifications, timelines and cursor paging (including changes between pages and entries that share a moment), privacy (no emails or hashes in responses), rate limiting, startup safety checks (placeholder secrets), CORS, and the migrations.
+- **What is covered:** auth and tokens, password hashing and legacy-hash upgrade, posts, replies, reposts, quote posts, likes, follows (including the followers and following lists), image uploads (what is accepted and refused, stored names, serving, attaching, clean-up), hashtags (the rule, the tag pages, trends, and the migration's backfill of old posts), mentions (the rule, who is named and who is told, replies, accounts that differ by case, usernames, and the backfill), editing posts (who may, what is accepted, what changes and what stays, hashtags and mentions following the new text, timeline order and paging, and the migration), post and user search (matching, the `#tag` path, wildcard and backslash characters as plain text, paging with changes in between, and what is refused), notifications, timelines and cursor paging (including changes between pages and entries that share a moment), privacy (no emails or hashes in responses), rate limiting, startup safety checks (placeholder secrets), CORS, and the migrations.
 - **Frontend contract:** the tests read `x-clone-frontend/src/app/services/api.service.ts` and `models/types.ts` and check that every URL the Angular app calls exists on the API and that responses contain every field the TypeScript types declare, so the two sides can't silently drift apart again.
 
 ### Frontend tests
@@ -248,7 +256,7 @@ npm test
 - **Editing:** the editor box (counter, Save only when there is something new, Cancel and keyboard shortcuts, locked while saving, failures), and the card's pencil, save, cancel and failure handling, the "Edited" label, and that the timeline entry keeps its repost banner.
 - **Search:** the search page's Posts and People tabs (paging, empty and failing states, switching tabs without asking again, changing the query, leaving the page), and Enter in the sidebar's search box going there.
 - **Hashtags:** the tokenizer against the shared examples, the text component (links, no HTML, every character kept), the hashtag page, the Trends card, and the route table.
-- **Post card:** what a post shows, that text is never treated as HTML, own-post rules, optimistic like and repost with rollback, delete (including a failed delete), and opening a thread.
+- **Post card & quote posts:** what a post shows, that text is never treated as HTML, own-post rules, optimistic like and repost with rollback, repost/quote menu and quote modal, `QuotedPost` (including deleted/unavailable state), delete (including a failed delete), and opening a thread.
 - **Foundations:** `ApiService` requests and session handling, and the time formatter.
 
 ### Continuous integration

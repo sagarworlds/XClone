@@ -85,14 +85,20 @@ describe('NotificationsComponent', () => {
     expect(items()[0].textContent).toContain('nameless');
   });
 
-  it('shows the type as an icon: a speech bubble for replies, arrows for reposts, an @ for mentions', async () => {
-    await open([makeNotification(1, { type: 'reply' }), makeNotification(2, { type: 'repost' }), makeNotification(3, { type: 'mention' })]);
+  it('shows the type as an icon: a speech bubble for replies, arrows for reposts, an @ for mentions, a quote mark for quotes', async () => {
+    await open([
+      makeNotification(1, { type: 'reply' }),
+      makeNotification(2, { type: 'repost' }),
+      makeNotification(3, { type: 'mention' }),
+      makeNotification(4, { type: 'quote' }),
+    ]);
     answerReadAll();
 
     const icons = items().map((a) => a.querySelector('.type-icon')?.textContent?.trim());
-    expect(icons).toEqual(['chat_bubble', 'repeat', 'alternate_email']);
+    expect(icons).toEqual(['chat_bubble', 'repeat', 'alternate_email', 'format_quote']);
     expect(items()[1].querySelector('.type-icon')?.classList).toContain('repost');
     expect(items()[2].querySelector('.type-icon')?.classList).toContain('mention');
+    expect(items()[3].querySelector('.type-icon')?.classList).toContain('quote');
     expect(items()[0].querySelector('.type-icon')?.classList).not.toContain('mention');
   });
 
@@ -102,6 +108,7 @@ describe('NotificationsComponent', () => {
       makeNotification(1, { type: 'reply', actor }),
       makeNotification(2, { type: 'repost', actor }),
       makeNotification(3, { type: 'mention', actor }),
+      makeNotification(4, { type: 'quote', actor }),
     ]);
     answerReadAll();
 
@@ -109,6 +116,7 @@ describe('NotificationsComponent', () => {
       'Other replied to your post',
       'Other reposted your post',
       'Other mentioned you in a post',
+      'Other quoted your post',
     ]);
   });
 
@@ -177,7 +185,7 @@ describe('NotificationsComponent', () => {
 
       expect(items()).toHaveLength(0);
       expect(el().textContent).toContain('Nothing to see yet');
-      expect(el().textContent).toContain('replies to or reposts your posts, or mentions you');
+      expect(el().textContent).toContain('replies to or reposts your posts, mentions you or quotes you');
     });
 
     it('says so when the notifications could not be loaded', async () => {

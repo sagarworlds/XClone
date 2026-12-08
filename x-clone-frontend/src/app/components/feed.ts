@@ -35,7 +35,7 @@ import { WidgetsComponent } from './widgets';
             </div>
           } @else {
             @for (post of feed.items(); track entryKey(post)) {
-              <app-post-card [post]="post" (deleted)="onDeleted($event)" (changed)="onChanged($event)" />
+              <app-post-card [post]="post" (deleted)="onDeleted($event)" (changed)="onChanged($event)" (quoted)="onPosted($event)" />
             }
             <app-load-more [list]="feed" />
           }

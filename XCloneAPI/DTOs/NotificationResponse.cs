@@ -4,13 +4,13 @@ namespace XCloneAPI.DTOs
     {
         public int Id { get; set; }
 
-        // "reply" or "repost"
+        // "reply", "repost", "mention", or "quote"
         public string Type { get; set; }
 
-        // Who replied / reposted
+        // Who replied / reposted / mentioned / quoted
         public UserResponse Actor { get; set; }
 
-        // The post to open: the reply itself, or the post that was reposted
+        // The post to open: the reply, the post that was reposted, the post that mentions you, or the quote
         public int PostId { get; set; }
         public string PostContent { get; set; }
 

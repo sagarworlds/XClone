@@ -44,6 +44,16 @@ namespace XCloneAPI.Data
                 .HasForeignKey(p => p.ParentPostId)
                 .OnDelete(DeleteBehavior.Cascade);
 
+            // A quote points at another post; deleting the quoted post only clears the pointer, the quote stays
+            modelBuilder.Entity<Post>()
+                .HasOne(p => p.QuotedPost)
+                .WithMany()
+                .HasForeignKey(p => p.QuotedPostId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<Post>()
+                .HasIndex(p => p.QuotedPostId);
+
             // Replies are read per parent and per author in id order (cursor paging)
             modelBuilder.Entity<Post>()
                 .HasIndex(p => new { p.ParentPostId, p.Id });

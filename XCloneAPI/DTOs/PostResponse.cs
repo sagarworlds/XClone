@@ -28,5 +28,10 @@
         // Retweet info: whether the current user retweeted it, and (in timelines) who retweeted it into this entry
         public bool IsRetweeted { get; set; }
         public UserResponse? RetweetedBy { get; set; }
+
+        // Quote info: true for a quote (even once the quoted post is gone); the embedded post, or null when this
+        // post is not a quote, or is one whose original was deleted
+        public bool IsQuote { get; set; }
+        public QuotedPostResponse? QuotedPost { get; set; }
     }
 }

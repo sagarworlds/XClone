@@ -35,6 +35,19 @@ export interface Post {
   // Retweet state: whether the current user retweeted it, and who retweeted it into this timeline entry
   isRetweeted: boolean;
   retweetedBy: User | null;
+  // Quote state: true for a quote (even once the quoted post is gone); the embedded post, or null when this post
+  // is not a quote, or is one whose original was deleted
+  isQuote: boolean;
+  quotedPost: QuotedPost | null;
+}
+
+/** The post a quote embeds: only what is shown, one level deep. */
+export interface QuotedPost {
+  id: number;
+  user: User;
+  content: string;
+  mediaUrls: string[];
+  createdAt: string;
 }
 
 /** A hashtag that many recent posts used: lower case, without the # */
@@ -61,8 +74,8 @@ export interface AuthResponse {
 export interface AppNotification {
   id: number;
   // "reply": someone replied to your post (postId is the reply); "repost": someone reposted it (postId is your post);
-  // "mention": someone named you with @ in a post (postId is that post)
-  type: 'reply' | 'repost' | 'mention';
+  // "mention": someone named you with @ in a post (postId is that post); "quote": someone quoted it (postId is the quote)
+  type: 'reply' | 'repost' | 'mention' | 'quote';
   actor: User;
   postId: number;
   postContent: string;

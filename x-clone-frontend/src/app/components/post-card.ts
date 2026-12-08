@@ -1,12 +1,15 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Component, computed, inject, input, linkedSignal, output, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { Observable } from 'rxjs';
 import { ApiService } from '../services/api.service';
 import { Post } from '../models/types';
 import { formatTime } from '../utils/format-time';
 import { mediaSrc } from '../utils/media-url';
+import { ComposerComponent } from './composer';
 import { PostEditorComponent } from './post-editor';
 import { PostTextComponent } from './post-text';
+import { QuotedPostComponent } from './quoted-post';
 
 /**
  * Identifies an entry of a timeline. The same post can appear twice (the original and someone's repost of it),
@@ -21,7 +24,7 @@ export const postEntryKey = (post: Post): string => `${post.id}-${post.retweeted
 @Component({
   selector: 'app-post-card',
   standalone: true,
-  imports: [RouterLink, PostTextComponent, PostEditorComponent],
+  imports: [RouterLink, PostTextComponent, PostEditorComponent, ComposerComponent, QuotedPostComponent],
   template: `
     @let p = state();
     <article class="post-card" [class.clickable]="!focus()" [class.focus]="focus()" (click)="open($event)">
@@ -85,6 +88,10 @@ export const postEntryKey = (post: Post): string => `${post.id}-${post.retweeted
             <p class="post-text-content"><app-post-text [text]="p.content" [mentions]="p.mentions" /></p>
           }
 
+          @if (p.isQuote) {
+            <app-quoted-post [quotedPost]="p.quotedPost" />
+          }
+
           @if (images().length > 0) {
             <div class="media-grid" [class]="'media-grid count-' + images().length">
               @for (image of images(); track image) {
@@ -100,15 +107,30 @@ export const postEntryKey = (post: Post): string => `${post.id}-${post.retweeted
               <span class="material-symbols-outlined">chat_bubble</span>
               <span>{{ p.repliesCount || 0 }}</span>
             </button>
-            <button
-              class="action-btn retweet-btn"
-              [class.retweeted]="p.isRetweeted"
-              [title]="p.isRetweeted ? 'Undo repost' : 'Repost'"
-              (click)="toggleRetweet($event)"
-            >
-              <span class="material-symbols-outlined">repeat</span>
-              <span>{{ p.retweetsCount || 0 }}</span>
-            </button>
+            <div class="repost-wrap">
+              <button
+                class="action-btn retweet-btn"
+                [class.retweeted]="p.isRetweeted"
+                [title]="p.isRetweeted ? 'Undo repost' : 'Repost'"
+                (click)="toggleRepostMenu($event)"
+              >
+                <span class="material-symbols-outlined">repeat</span>
+                <span>{{ p.retweetsCount || 0 }}</span>
+              </button>
+              @if (repostMenuOpen()) {
+                <div class="menu-backdrop" (click)="closeRepostMenu($event)"></div>
+                <div class="repost-menu" (click)="$event.stopPropagation()">
+                  <button type="button" class="menu-item" (click)="onRepostOption($event)">
+                    <span class="material-symbols-outlined">repeat</span>
+                    <span>{{ p.isRetweeted ? 'Undo repost' : 'Repost' }}</span>
+                  </button>
+                  <button type="button" class="menu-item" (click)="onQuoteOption($event)">
+                    <span class="material-symbols-outlined">format_quote</span>
+                    <span>Quote</span>
+                  </button>
+                </div>
+              }
+            </div>
             <button class="action-btn like-btn" [class.liked]="p.isLiked" title="Like" (click)="toggleLike($event)">
               <span class="material-symbols-outlined" [class.filled]="p.isLiked">favorite</span>
               <span>{{ p.likesCount }}</span>
@@ -117,6 +139,23 @@ export const postEntryKey = (post: Post): string => `${post.id}-${post.retweeted
         </div>
       </div>
     </article>
+
+    @if (showQuoteModal()) {
+      <div class="modal-backdrop" (click)="closeQuoteModal()" (keydown.escape)="closeQuoteModal()">
+        <div class="modal-card" (click)="$event.stopPropagation()">
+          <div class="modal-header">
+            <button class="close-btn" (click)="closeQuoteModal()">
+              <span class="material-symbols-outlined">close</span>
+            </button>
+            <h3>Quote post</h3>
+          </div>
+          <div class="modal-body">
+            <app-composer [submitFn]="quoteSubmitFn" buttonLabel="Post" placeholder="Add a comment!" [rows]="3" (posted)="onQuoted($event)" />
+            <app-quoted-post [quotedPost]="state()" [link]="false" />
+          </div>
+        </div>
+      </div>
+    }
   `,
   styles: [`
     .post-card {
@@ -284,6 +323,43 @@ export const postEntryKey = (post: Post): string => `${post.id}-${post.retweeted
     .retweet-btn:hover {
       background-color: rgba(0, 186, 124, 0.1);
     }
+    .repost-wrap {
+      position: relative;
+    }
+    .menu-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+    }
+    .repost-menu {
+      position: absolute;
+      bottom: calc(100% + 4px);
+      left: 0;
+      z-index: 11;
+      min-width: 180px;
+      background-color: var(--bg-primary);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      padding: 4px;
+    }
+    .menu-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      color: var(--text-primary);
+      font-size: 0.9rem;
+      font-weight: 700;
+      text-align: left;
+    }
+    .menu-item:hover {
+      background-color: rgba(255, 255, 255, 0.05);
+    }
     .like-btn:hover {
       color: var(--danger-color);
       background-color: rgba(244, 33, 46, 0.1);
@@ -293,6 +369,58 @@ export const postEntryKey = (post: Post): string => `${post.id}-${post.retweeted
     }
     .like-btn.liked span.material-symbols-outlined {
       font-variation-settings: 'FILL' 1, 'wght' 300, 'GRAD' 0, 'opsz' 24;
+    }
+    .modal-backdrop {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      background-color: rgba(91, 112, 131, 0.4);
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      z-index: 100;
+    }
+    .modal-card {
+      width: 100%;
+      max-width: 600px;
+      background-color: var(--bg-primary);
+      border-radius: 16px;
+      border: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      max-height: 90vh;
+      box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6);
+    }
+    .modal-header {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border-color);
+    }
+    .modal-header h3 {
+      font-weight: 700;
+      font-size: 1.25rem;
+    }
+    .close-btn {
+      background: transparent;
+      color: var(--text-primary);
+      border-radius: 50%;
+      padding: 4px;
+      display: flex;
+    }
+    .close-btn:hover {
+      background-color: rgba(231, 233, 234, 0.1);
+    }
+    .modal-body {
+      padding: 16px;
+      overflow-y: auto;
+    }
+    .modal-body app-quoted-post {
+      display: block;
+      margin-top: 4px;
     }
   `]
 })
@@ -307,6 +435,8 @@ export class PostCardComponent {
   readonly deleted = output<number>();
   /** Emits the post whenever its like / retweet state changes, so a parent that owns the post can stay in sync. */
   readonly changed = output<Post>();
+  /** Emits the new quote post after the user quotes this post. */
+  readonly quoted = output<Post>();
 
   readonly currentUser = this.api.currentUser;
   readonly defaultAvatar = 'https://abs.twimg.com/sticky/default_profile_images/default_profile_normal.png';
@@ -317,6 +447,9 @@ export class PostCardComponent {
   readonly editing = linkedSignal<number, boolean>({ source: () => this.post().id, computation: () => false });
   readonly saving = signal(false);
   readonly editError = signal<string | null>(null);
+  // The repost menu and the quote modal: open only for the post they were opened on
+  readonly repostMenuOpen = linkedSignal<number, boolean>({ source: () => this.post().id, computation: () => false });
+  readonly showQuoteModal = linkedSignal<number, boolean>({ source: () => this.post().id, computation: () => false });
   readonly isOwn = computed(() => this.currentUser()?.id === this.state().userId);
   /** The post's images, as addresses to load them from (pictures that are not ours are left out). */
   readonly images = computed(() =>
@@ -357,6 +490,38 @@ export class PostCardComponent {
     });
     this.api.toggleRetweet(before.id).subscribe({ error: () => this.update(before) });
   }
+
+  toggleRepostMenu(event: Event): void {
+    event.stopPropagation();
+    this.repostMenuOpen.update((open) => !open);
+  }
+
+  closeRepostMenu(event?: Event): void {
+    event?.stopPropagation();
+    this.repostMenuOpen.set(false);
+  }
+
+  onRepostOption(event: Event): void {
+    this.repostMenuOpen.set(false);
+    this.toggleRetweet(event);
+  }
+
+  onQuoteOption(event: Event): void {
+    event.stopPropagation();
+    this.repostMenuOpen.set(false);
+    this.showQuoteModal.set(true);
+  }
+
+  closeQuoteModal(): void {
+    this.showQuoteModal.set(false);
+  }
+
+  onQuoted(post: Post): void {
+    this.showQuoteModal.set(false);
+    this.quoted.emit(post);
+  }
+
+  readonly quoteSubmitFn = (content: string, mediaUrls: string[]): Observable<Post> => this.api.quotePost(this.state().id, content, mediaUrls);
 
   private update(next: Post): void {
     this.state.set(next);

@@ -132,6 +132,63 @@ namespace XCloneAPI.Services
             }
         }
 
+        // A quote is an ordinary top-level post that also points at the one it quotes; 404 (null) when that post does
+        // not exist. Quoting a quote embeds only the post you quoted, one level deep - not whatever it quotes in turn.
+        public async Task<PostResponse?> QuotePostAsync(int userId, int quotedPostId, PostRequest request)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(request.Content))
+                    throw new ArgumentException("Post content cannot be empty");
+                EnsureImagesExist(request.MediaUrls);
+
+                var quoted = await _context.Posts.FindAsync(quotedPostId);
+                if (quoted == null)
+                    return null;
+
+                var post = new Post
+                {
+                    UserId = userId,
+                    Content = request.Content,
+                    MediaUrls = request.MediaUrls ?? Array.Empty<string>(),
+                    Hashtags = HashtagsOf(request.Content),
+                    QuotedPostId = quotedPostId,
+                    IsQuote = true
+                };
+
+                var mentioned = await ResolveMentionsAsync(request.Content);
+                post.Mentions = mentioned.Select(u => new PostMention { UserId = u.Id }).ToList();
+
+                // The author of the quoted post is already told about the quote itself
+                if (quoted.UserId != userId)
+                {
+                    _context.Notifications.Add(new Notification
+                    {
+                        RecipientId = quoted.UserId,
+                        ActorId = userId,
+                        Type = NotificationType.Quote,
+                        Post = post
+                    });
+                }
+                AddMentionNotifications(post, userId, mentioned, alreadyNotified: quoted.UserId);
+
+                _context.Posts.Add(post);
+                await _context.SaveChangesAsync();
+
+                _logger.LogInformation($"User {userId} quoted post {quotedPostId}");
+                return await GetPostByIdAsync(post.Id, userId);
+            }
+            catch (ArgumentException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError($"Error quoting post: {ex.Message}");
+                throw;
+            }
+        }
+
         public async Task<PostResponse?> GetPostByIdAsync(int postId, int currentUserId)
         {
             try
@@ -401,11 +458,13 @@ namespace XCloneAPI.Services
                 foreach (var user in added)
                     post.Mentions.Add(new PostMention { UserId = user.Id });
 
-                // The author of the post a reply answers is told about the reply anyway
-                int? repliedTo = post.ParentPostId == null
-                    ? null
-                    : await _context.Posts.Where(p => p.Id == post.ParentPostId).Select(p => (int?)p.UserId).FirstOrDefaultAsync();
-                AddMentionNotifications(post, userId, added, alreadyNotified: repliedTo);
+                // The author of the post a reply answers or a quote embeds is already told about that
+                int? alreadyNotified = post.ParentPostId != null
+                    ? await _context.Posts.Where(p => p.Id == post.ParentPostId).Select(p => (int?)p.UserId).FirstOrDefaultAsync()
+                    : post.QuotedPostId != null
+                        ? await _context.Posts.Where(p => p.Id == post.QuotedPostId).Select(p => (int?)p.UserId).FirstOrDefaultAsync()
+                        : null;
+                AddMentionNotifications(post, userId, added, alreadyNotified);
 
                 await _context.SaveChangesAsync();
                 _logger.LogInformation($"Post {postId} edited by user {userId}");
@@ -597,6 +656,12 @@ namespace XCloneAPI.Services
                 ? new Dictionary<int, User>()
                 : await _context.Users.Where(u => retweeterIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id);
 
+            // The post each quote embeds, one query for the whole page; missing (null) once that post is deleted
+            var quotedPostIds = posts.Values.Where(p => p.QuotedPostId != null).Select(p => p.QuotedPostId!.Value).Distinct().ToList();
+            var quotedPosts = quotedPostIds.Count == 0
+                ? new Dictionary<int, Post>()
+                : await _context.Posts.Include(p => p.User).Where(p => quotedPostIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id);
+
             var responses = new List<PostResponse>();
             foreach (var entry in entries)
             {
@@ -608,6 +673,17 @@ namespace XCloneAPI.Services
                 response.Mentions = mentions.GetValueOrDefault(post.Id, Array.Empty<string>());
                 if (entry.RetweeterId != null && retweeters.TryGetValue(entry.RetweeterId.Value, out var retweeter))
                     response.RetweetedBy = MapToUserResponse(retweeter);
+                if (post.QuotedPostId != null && quotedPosts.TryGetValue(post.QuotedPostId.Value, out var quoted))
+                {
+                    response.QuotedPost = new QuotedPostResponse
+                    {
+                        Id = quoted.Id,
+                        User = MapToUserResponse(quoted.User),
+                        Content = quoted.Content,
+                        MediaUrls = quoted.MediaUrls,
+                        CreatedAt = quoted.CreatedAt
+                    };
+                }
 
                 responses.Add(response);
             }
@@ -643,6 +719,7 @@ namespace XCloneAPI.Services
                 IsLiked = isLiked,
                 IsRetweeted = isRetweeted,
                 ParentPostId = post.ParentPostId,
+                IsQuote = post.IsQuote,
                 User = MapToUserResponse(user)
             };
         }

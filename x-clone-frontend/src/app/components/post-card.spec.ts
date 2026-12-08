@@ -11,12 +11,18 @@ describe('PostCardComponent', () => {
   let navigate: ReturnType<typeof vi.spyOn>;
   let changes: Post[];
   let deleted: number[];
+  let quoted: Post[];
 
   const el = () => fixture.nativeElement as HTMLElement;
   const settle = () => fixture.whenStable();
   const button = (name: string) => el().querySelector<HTMLButtonElement>(`.${name}`)!;
   /** The number shown next to an action button (its icon is the other span). */
   const count = (name: string) => button(name).querySelector('span:not(.material-symbols-outlined)')!.textContent!.trim();
+  /** A button in the repost menu whose label (after its icon) is exactly this text. */
+  const menuItem = (text: string) =>
+    [...el().querySelectorAll<HTMLButtonElement>('.menu-item')].find(
+      (b) => b.querySelector('span:not(.material-symbols-outlined)')?.textContent?.trim() === text,
+    );
 
   /** Shows a post the way a page does: through the `post` input. */
   async function show(post: Post, focus = false) {
@@ -25,8 +31,10 @@ describe('PostCardComponent', () => {
     fixture.componentRef.setInput('focus', focus);
     changes = [];
     deleted = [];
+    quoted = [];
     fixture.componentInstance.changed.subscribe((p) => changes.push(p));
     fixture.componentInstance.deleted.subscribe((id) => deleted.push(id));
+    fixture.componentInstance.quoted.subscribe((p) => quoted.push(p));
     fixture.detectChanges();
     await settle();
   }
@@ -671,14 +679,82 @@ describe('PostCardComponent', () => {
     });
   });
 
+  describe('the repost menu', () => {
+    it('opens with Repost and Quote when the retweet button is clicked', async () => {
+      await show(makePost(7));
+
+      button('retweet-btn').click();
+      await settle();
+
+      expect(menuItem('Repost')).not.toBeUndefined();
+      expect(menuItem('Quote')).not.toBeUndefined();
+      expect(menuItem('Undo repost')).toBeUndefined();
+    });
+
+    it('offers Undo repost instead, once you have reposted it', async () => {
+      await show(makePost(7, { isRetweeted: true }));
+
+      button('retweet-btn').click();
+      await settle();
+
+      expect(menuItem('Undo repost')).not.toBeUndefined();
+      expect(menuItem('Repost')).toBeUndefined();
+    });
+
+    it('closes again when the retweet button is clicked a second time', async () => {
+      await show(makePost(7));
+      button('retweet-btn').click();
+      await settle();
+
+      button('retweet-btn').click();
+      await settle();
+
+      expect(el().querySelector('.repost-menu')).toBeNull();
+    });
+
+    it('closes without doing anything when clicking outside it', async () => {
+      await show(makePost(7, { retweetsCount: 2 }));
+      button('retweet-btn').click();
+      await settle();
+
+      el().querySelector<HTMLElement>('.menu-backdrop')!.click();
+      await settle();
+
+      expect(el().querySelector('.repost-menu')).toBeNull();
+      http().expectNone(`${API}/retweets/toggle/7`);
+    });
+
+    it('does not open the thread when the retweet button is clicked', async () => {
+      await show(makePost(7));
+
+      button('retweet-btn').click();
+
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('closes when the page hands the card a different post', async () => {
+      await show(makePost(7));
+      button('retweet-btn').click();
+      await settle();
+
+      fixture.componentRef.setInput('post', makePost(8));
+      await settle();
+
+      expect(el().querySelector('.repost-menu')).toBeNull();
+    });
+  });
+
   describe('repost', () => {
     it('counts immediately, then confirms with the server', async () => {
       await show(makePost(7, { retweetsCount: 2 }));
 
       button('retweet-btn').click();
       await settle();
+      menuItem('Repost')!.click();
+      await settle();
       expect(count('retweet-btn')).toBe('3');
       expect(button('retweet-btn').classList).toContain('retweeted');
+      expect(el().querySelector('.repost-menu')).toBeNull(); // the menu closes too
 
       const request = http().expectOne(`${API}/retweets/toggle/7`);
       expect(request.request.method).toBe('POST');
@@ -691,6 +767,8 @@ describe('PostCardComponent', () => {
       await show(makePost(7, { retweetsCount: 2, isRetweeted: true }));
 
       button('retweet-btn').click();
+      await settle();
+      menuItem('Undo repost')!.click();
       http().expectOne(`${API}/retweets/toggle/7`).flush({ retweeted: false });
       await settle();
 
@@ -702,11 +780,143 @@ describe('PostCardComponent', () => {
       await show(makePost(7, { retweetsCount: 2 }));
 
       button('retweet-btn').click();
+      await settle();
+      menuItem('Repost')!.click();
       http().expectOne(`${API}/retweets/toggle/7`).flush({ message: 'x' }, { status: 500, statusText: 'Server Error' });
       await settle();
 
       expect(count('retweet-btn')).toBe('2');
       expect(button('retweet-btn').classList).not.toContain('retweeted');
+    });
+  });
+
+  describe('quote', () => {
+    const modal = () => el().querySelector('.modal-backdrop');
+    const quoteComposerTextarea = () => el().querySelector<HTMLTextAreaElement>('.modal-body app-composer textarea')!;
+    const quoteComposerPostButton = () =>
+      [...el().querySelectorAll<HTMLButtonElement>('.modal-body app-composer button')].find((b) => /post/i.test(b.textContent || ''))!;
+    const openQuoteModal = async () => {
+      button('retweet-btn').click();
+      await settle();
+      menuItem('Quote')!.click();
+      await settle();
+    };
+
+    it('opens a modal with a composer and the quoted post embedded', async () => {
+      await show(makePost(7, { content: 'original text' }));
+
+      await openQuoteModal();
+
+      expect(modal()).not.toBeNull();
+      expect(el().querySelector('.modal-body app-quoted-post .quoted-content')?.textContent).toBe('original text');
+      expect(el().querySelector('.repost-menu')).toBeNull(); // the menu closed too
+    });
+
+    it('posts the quote, emits it, and closes the modal', async () => {
+      await show(makePost(7));
+      await openQuoteModal();
+
+      quoteComposerTextarea().value = 'my take';
+      quoteComposerTextarea().dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+      quoteComposerPostButton().click();
+
+      const request = http().expectOne(`${API}/posts/7/quotes`);
+      expect(request.request.method).toBe('POST');
+      expect(request.request.body).toEqual({ content: 'my take', mediaUrls: [] });
+      request.flush(
+        makePost(9, {
+          content: 'my take',
+          isQuote: true,
+          quotedPost: { id: 7, user: bob, content: 'Post #7', mediaUrls: [], createdAt: '2026-09-20T10:00:00Z' },
+        }),
+      );
+      await settle();
+
+      expect(modal()).toBeNull();
+      expect(quoted.map((p) => p.id)).toEqual([9]);
+    });
+
+    it('closes without posting when the close button is clicked', async () => {
+      await show(makePost(7));
+      await openQuoteModal();
+
+      el().querySelector<HTMLButtonElement>('.close-btn')!.click();
+      await settle();
+
+      expect(modal()).toBeNull();
+      expect(quoted).toEqual([]);
+      http().expectNone(`${API}/posts/7/quotes`);
+    });
+
+    it('closes without posting when Escape is pressed', async () => {
+      await show(makePost(7));
+      await openQuoteModal();
+
+      modal()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      await settle();
+
+      expect(modal()).toBeNull();
+      expect(quoted).toEqual([]);
+      http().expectNone(`${API}/posts/7/quotes`);
+    });
+
+    it('closes without posting when the backdrop is clicked', async () => {
+      await show(makePost(7));
+      await openQuoteModal();
+
+      modal()!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await settle();
+
+      expect(modal()).toBeNull();
+    });
+
+    it('stays open when the modal card itself is clicked', async () => {
+      await show(makePost(7));
+      await openQuoteModal();
+
+      el().querySelector<HTMLElement>('.modal-card')!.click();
+      await settle();
+
+      expect(modal()).not.toBeNull();
+    });
+
+    it('closes when the page hands the card a different post', async () => {
+      await show(makePost(7));
+      await openQuoteModal();
+
+      fixture.componentRef.setInput('post', makePost(8));
+      await settle();
+
+      expect(modal()).toBeNull();
+    });
+  });
+
+  describe('the embedded quoted post', () => {
+    const quotedPost = { id: 3, user: bob, content: 'the original', mediaUrls: [], createdAt: '2026-09-20T10:00:00Z' };
+
+    it('is shown when this post is a quote', async () => {
+      await show(makePost(7, { isQuote: true, quotedPost }));
+
+      expect(el().querySelector('app-quoted-post .quoted-content')?.textContent).toBe('the original');
+    });
+
+    it('says the quoted post is unavailable once it was deleted', async () => {
+      await show(makePost(7, { isQuote: true, quotedPost: null }));
+
+      expect(el().querySelector('app-quoted-post')?.textContent?.trim()).toBe('This post is unavailable');
+    });
+
+    it('is not shown for a plain post', async () => {
+      await show(makePost(7, { isQuote: false, quotedPost: null }));
+
+      expect(el().querySelector('app-quoted-post')).toBeNull();
+    });
+
+    it('is shown on the main post of a thread too', async () => {
+      await show(makePost(7, { isQuote: true, quotedPost }), true);
+
+      expect(el().querySelector('app-quoted-post')).not.toBeNull();
     });
   });
 

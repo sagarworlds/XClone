@@ -129,6 +129,29 @@ namespace XCloneAPI.Controllers
             }
         }
 
+        // Quotes a post: an ordinary top-level post that also embeds the one it quotes; 404 if that post is gone
+        [HttpPost("{id:int}/quotes")]
+        public async Task<ActionResult<PostResponse>> CreateQuote(int id, [FromBody] PostRequest request)
+        {
+            try
+            {
+                var userId = GetCurrentUserId();
+                var quote = await _postService.QuotePostAsync(userId, id, request);
+                if (quote == null)
+                    return NotFound(new { message = "Post not found" });
+                return CreatedAtAction(nameof(GetPost), new { id = quote.Id }, quote);
+            }
+            catch (ArgumentException ex)
+            {
+                return BadRequest(new { message = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError($"Error creating quote: {ex.Message}");
+                return StatusCode(500, new { message = "Internal server error" });
+            }
+        }
+
         [HttpGet("{id:int}/replies")]
         [AllowAnonymous]
         public async Task<ActionResult<PagedResponse<PostResponse>>> GetReplies(int id, [FromQuery] string? cursor = null, [FromQuery] int take = 10)

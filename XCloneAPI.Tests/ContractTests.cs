@@ -117,6 +117,7 @@ public partial class ContractTests(ApiFixture api)
         await reposter.ReplyAsync(post.Id, "a reply");
         await author.FollowAsync(reposter);
         await reposter.ToggleRetweetAsync(post.Id);   // so the feed has an entry with retweetedBy filled in
+        await author.QuoteAsync(post.Id, "quoting my own post");
 
         var feed = JsonDocument.Parse(await (await author.GetAsync("/api/posts/feed")).Content.ReadAsStringAsync());
         var replies = JsonDocument.Parse(await (await author.GetAsync($"/api/posts/{post.Id}/replies")).Content.ReadAsStringAsync());
@@ -124,6 +125,7 @@ public partial class ContractTests(ApiFixture api)
         var replyItems = replies.RootElement.GetProperty("items");
 
         var postProperties = FrontendTypeProperties("Post");
+        var quotedPostProperties = FrontendTypeProperties("QuotedPost");
         var userProperties = FrontendTypeProperties("User");
 
         foreach (var entry in feedItems.EnumerateArray().Concat(replyItems.EnumerateArray()))
@@ -133,9 +135,17 @@ public partial class ContractTests(ApiFixture api)
 
             if (entry.GetProperty("retweetedBy").ValueKind == JsonValueKind.Object)
                 Assert.Empty(userProperties.Except(JsonKeys(entry.GetProperty("retweetedBy"))));
+
+            if (entry.GetProperty("quotedPost").ValueKind == JsonValueKind.Object)
+            {
+                var quoted = entry.GetProperty("quotedPost");
+                Assert.Empty(quotedPostProperties.Except(JsonKeys(quoted)));
+                Assert.Empty(userProperties.Except(JsonKeys(quoted.GetProperty("user"))));
+            }
         }
 
         Assert.Contains(feedItems.EnumerateArray(), e => e.GetProperty("retweetedBy").ValueKind == JsonValueKind.Object);
+        Assert.Contains(feedItems.EnumerateArray(), e => e.GetProperty("quotedPost").ValueKind == JsonValueKind.Object);
     }
 
     [FactWithFrontend]
@@ -146,13 +156,15 @@ public partial class ContractTests(ApiFixture api)
         var post = await alice.CreatePostAsync("shape check");
         await bob.ReplyAsync(post.Id, "a reply");
         await bob.ToggleRetweetAsync(post.Id);
+        await bob.CreatePostAsync($"hey @{alice.Username}");
+        await bob.QuoteAsync(post.Id, "a quote");
 
         using var json = JsonDocument.Parse(await (await alice.GetAsync("/api/notifications")).Content.ReadAsStringAsync());
         var notificationProperties = FrontendTypeProperties("AppNotification");
         var userProperties = FrontendTypeProperties("User");
 
         var items = json.RootElement.GetProperty("items");
-        Assert.Equal(2, items.GetArrayLength());
+        Assert.Equal(4, items.GetArrayLength());
         foreach (var entry in items.EnumerateArray())
         {
             Assert.Empty(notificationProperties.Except(JsonKeys(entry)));
@@ -160,8 +172,8 @@ public partial class ContractTests(ApiFixture api)
         }
 
         // The literal values the Angular component branches on
-        Assert.Equal(new[] { "reply", "repost" }, items.EnumerateArray().Select(e => e.GetProperty("type").GetString()).Order());
-        Assert.Contains("'reply' | 'repost'", Frontend.Read("models/types.ts"));
+        Assert.Equal(new[] { "mention", "quote", "reply", "repost" }, items.EnumerateArray().Select(e => e.GetProperty("type").GetString()).Order());
+        Assert.Contains("'reply' | 'repost' | 'mention' | 'quote'", Frontend.Read("models/types.ts"));
     }
 
     [FactWithFrontend]

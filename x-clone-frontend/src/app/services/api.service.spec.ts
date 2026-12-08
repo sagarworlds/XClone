@@ -205,6 +205,21 @@ describe('ApiService', () => {
       reply.flush(makePost(2));
     });
 
+    it('quotes a post with the text, and images when given', () => {
+      const images = ['/uploads/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.png'];
+
+      api.quotePost(1, 'my take').subscribe();
+      const plain = http().expectOne(`${API}/posts/1/quotes`);
+      expect(plain.request.method).toBe('POST');
+      expect(plain.request.body).toEqual({ content: 'my take', mediaUrls: [] });
+      plain.flush(makePost(3));
+
+      api.quotePost(1, 'take with picture', images).subscribe();
+      const withImage = http().expectOne(`${API}/posts/1/quotes`);
+      expect(withImage.request.body).toEqual({ content: 'take with picture', mediaUrls: images });
+      withImage.flush(makePost(4));
+    });
+
     it('changes the text of a post with a PUT that carries only the text, and gives back the post', () => {
       let answer: Post | undefined;
 

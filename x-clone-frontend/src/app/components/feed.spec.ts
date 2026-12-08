@@ -37,6 +37,16 @@ describe('FeedComponent', () => {
     await settle();
   }
 
+  /** Opens a card's repost menu and clicks "Undo repost" in it. */
+  async function undoRepost(card: HTMLElement) {
+    card.querySelector<HTMLButtonElement>('.retweet-btn')!.click();
+    await settle();
+    const item = [...card.querySelectorAll<HTMLButtonElement>('.menu-item')].find(
+      (b) => b.querySelector('span:not(.material-symbols-outlined)')?.textContent?.trim() === 'Undo repost',
+    );
+    item!.click();
+  }
+
   beforeEach(() => {
     localStorage.clear();
     signInAs(me);
@@ -128,6 +138,40 @@ describe('FeedComponent', () => {
       expect(texts()).toEqual(['Brand new', ...posts(6, 45).map((p) => p.content)]);
     });
 
+    it('puts a new quote post on top, and the next page still starts where it did', async () => {
+      await open(posts(26, 45), after(26));
+      cards()[0].querySelector<HTMLButtonElement>('.retweet-btn')!.click();
+      await settle();
+      [...cards()[0].querySelectorAll<HTMLButtonElement>('.menu-item')]
+        .find((b) => b.querySelector('span:not(.material-symbols-outlined)')?.textContent?.trim() === 'Quote')!
+        .click();
+      await settle();
+
+      const modalTextarea = el().querySelector<HTMLTextAreaElement>('.modal-body app-composer textarea')!;
+      modalTextarea.value = 'My quote';
+      modalTextarea.dispatchEvent(new Event('input', { bubbles: true }));
+      await settle();
+      [...el().querySelectorAll<HTMLButtonElement>('.modal-body app-composer button')].find((b) => /post/i.test(b.textContent || ''))!.click();
+
+      const create = http().expectOne((r) => r.method === 'POST' && r.url === `${API}/posts/45/quotes`);
+      expect(create.request.body).toEqual({ content: 'My quote', mediaUrls: [] });
+      create.flush(
+        makePost(99, {
+          user: me,
+          userId: me.id,
+          content: 'My quote',
+          isQuote: true,
+          quotedPost: { id: 45, user: posts(45, 45)[0].user, content: 'Post #45', mediaUrls: [], createdAt: '2026-09-20T10:00:00Z' },
+        }),
+      );
+      await settle();
+      expect(texts()[0]).toBe('My quote');
+      expect(cards()).toHaveLength(21);
+
+      await clickLoadMore(after(26), posts(6, 25));
+      expect(texts()).toEqual(['My quote', ...posts(6, 45).map((p) => p.content)]);
+    });
+
     it('removes a post you delete, and the next page still starts where it did', async () => {
       await open([makePost(45, { user: me, userId: me.id }), ...posts(26, 44)], after(26));
 
@@ -169,7 +213,7 @@ describe('FeedComponent', () => {
 
       const entry = cards()[15];
       expect(entry.textContent).toContain('You reposted');
-      entry.querySelector<HTMLButtonElement>('.retweet-btn')!.click();
+      await undoRepost(entry);
       http().expectOne(`${API}/retweets/toggle/30`).flush({ retweeted: false });
       await settle();
 
@@ -182,7 +226,7 @@ describe('FeedComponent', () => {
       const bob = makeUser({ id: 3, username: 'bob', displayName: 'Bob' });
       await open([makePost(30, { retweetedBy: bob, isRetweeted: true }), ...posts(31, 45)]);
 
-      cards()[0].querySelector<HTMLButtonElement>('.retweet-btn')!.click();
+      await undoRepost(cards()[0]);
       http().expectOne(`${API}/retweets/toggle/30`).flush({ retweeted: false });
       await settle();
 

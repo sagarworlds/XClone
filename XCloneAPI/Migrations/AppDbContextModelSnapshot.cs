@@ -156,6 +156,10 @@ namespace XCloneAPI.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("edited_at");
 
+                    b.Property<bool>("IsQuote")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_quote");
+
                     b.Property<int>("LikesCount")
                         .HasColumnType("integer")
                         .HasColumnName("likes_count");
@@ -168,6 +172,10 @@ namespace XCloneAPI.Migrations
                     b.Property<int?>("ParentPostId")
                         .HasColumnType("integer")
                         .HasColumnName("parent_post_id");
+
+                    b.Property<int?>("QuotedPostId")
+                        .HasColumnType("integer")
+                        .HasColumnName("quoted_post_id");
 
                     b.Property<int>("RepliesCount")
                         .HasColumnType("integer")
@@ -188,6 +196,8 @@ namespace XCloneAPI.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAt");
+
+                    b.HasIndex("QuotedPostId");
 
                     b.HasIndex("ParentPostId", "Id");
 
@@ -397,6 +407,11 @@ namespace XCloneAPI.Migrations
                         .HasForeignKey("ParentPostId")
                         .OnDelete(DeleteBehavior.Cascade);
 
+                    b.HasOne("XCloneAPI.Models.Post", "QuotedPost")
+                        .WithMany()
+                        .HasForeignKey("QuotedPostId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("XCloneAPI.Models.User", "User")
                         .WithMany("Posts")
                         .HasForeignKey("UserId")
@@ -404,6 +419,8 @@ namespace XCloneAPI.Migrations
                         .IsRequired();
 
                     b.Navigation("ParentPost");
+
+                    b.Navigation("QuotedPost");
 
                     b.Navigation("User");
                 });
